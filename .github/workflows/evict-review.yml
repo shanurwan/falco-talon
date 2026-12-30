@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Eviction review
+on:
+  push:
+    branches: [review/eviction-kind]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'shanurwan/falco-talon'
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [kind, race, lint]
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Source fingerprint
+        run: |
+          go version
+          git ls-tree HEAD actionners internal go.mod go.sum
+          df -h /
+      - name: Real PDB admission with a restricted identity
+        if: matrix.check == 'kind'
+        run: bash .review/run.sh
+      - name: Go tests with race detection
+        if: matrix.check == 'race'
+        run: go test -race -count=1 ./...
+      - name: Repository lint checks
+        if: matrix.check == 'lint'
+        uses: golangci/golangci-lint-action@9fae48acfc02a90574d7c304a1758ef9895495fa # v7
+        with:
+          version: v2.16.0
+          skip-cache: true
