@@ -31,24 +31,27 @@ func TestEvict(t *testing.T) {
 	waitForPod := map[string]any{"max_wait_period": 1}
 
 	for _, tt := range []struct {
-		name         string
 		params       map[string]any
+		name         string
 		owner        string
-		selectors    []*metav1.LabelSelector
-		listCode     int
-		evictionCode int // Zero means no eviction request is expected.
 		after        string
 		status       string
 		message      string
+		selectors    []*metav1.LabelSelector
+		listCode     int
+		evictionCode int // Zero means no eviction request is expected.
+		terminating  bool
 	}{
 		{name: "no PDB", status: "ignored", message: "no matching"},
 		{name: "nil and unrelated selectors", selectors: []*metav1.LabelSelector{nil, other}, status: "ignored", message: "no matching"},
 		{name: "cannot check coverage", listCode: 403, status: "failure", message: "list PodDisruptionBudgets"},
+		{name: "already terminating", terminating: true, selectors: []*metav1.LabelSelector{matching}, status: "ignored", message: "already terminating"},
 		{name: "daemonset", owner: "DaemonSet", params: map[string]any{"ignore_daemonsets": true}, status: "ignored", message: "DaemonSet"},
 		{name: "statefulset", owner: "StatefulSet", params: map[string]any{"ignore_statefulsets": true}, status: "ignored", message: "StatefulSet"},
 		{name: "standalone by default", owner: "none", status: "ignored", message: "StandalonePod"},
 		{name: "explicit opt out", owner: "none", params: map[string]any{"ignore_standalone_pods": false, "ignore_pods_without_pdb": false}, evictionCode: 201, status: "success", message: "eviction accepted"},
 		{name: "empty v1 selector covers all", selectors: []*metav1.LabelSelector{{}}, evictionCode: 201, status: "success", message: "eviction accepted"},
+		{name: "explicit zero grace", selectors: []*metav1.LabelSelector{matching}, params: map[string]any{"grace_period_seconds": 0}, evictionCode: 201, status: "success", message: "eviction accepted"},
 		{name: "refused", selectors: []*metav1.LabelSelector{other, matching}, evictionCode: 429, params: waitForPod, status: "failure", message: "refused"},
 		{name: "forbidden", selectors: []*metav1.LabelSelector{matching}, evictionCode: 403, status: "failure", message: "request failed"},
 		{name: "removed", selectors: []*metav1.LabelSelector{matching}, evictionCode: 201, params: waitForPod, after: "gone", status: "success", message: "original pod removed"},
@@ -60,6 +63,10 @@ func TestEvict(t *testing.T) {
 			pod := corev1.Pod{
 				TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Pod"},
 				ObjectMeta: metav1.ObjectMeta{UID: "original", Namespace: "shop", Name: "web-0", Labels: map[string]string{"app": "web"}},
+			}
+			if tt.terminating {
+				now := metav1.Now()
+				pod.DeletionTimestamp = &now
 			}
 			if tt.owner != "none" {
 				owner := tt.owner

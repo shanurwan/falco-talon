@@ -56,12 +56,13 @@ rules:
 )
 
 type Parameters struct {
-	GracePeriodSeconds   *int64 `mapstructure:"grace_period_seconds" validate:"omitempty,gte=0"`
-	MaxWaitPeriod        int    `mapstructure:"max_wait_period" validate:"gte=0,lte=9223372036"`
-	IgnoreDaemonsets     bool   `mapstructure:"ignore_daemonsets"`
-	IgnoreStatefulSets   bool   `mapstructure:"ignore_statefulsets"`
-	IgnoreStandalonePods bool   `mapstructure:"ignore_standalone_pods"`
-	IgnorePodsWithoutPDB bool   `mapstructure:"ignore_pods_without_pdb"`
+	GracePeriodSeconds *int64 `mapstructure:"grace_period_seconds" validate:"omitempty,gte=0"`
+	// Bound whole seconds before converting to time.Duration.
+	MaxWaitPeriod        int  `mapstructure:"max_wait_period" validate:"gte=0,lte=9223372036"`
+	IgnoreDaemonsets     bool `mapstructure:"ignore_daemonsets"`
+	IgnoreStatefulSets   bool `mapstructure:"ignore_statefulsets"`
+	IgnoreStandalonePods bool `mapstructure:"ignore_standalone_pods"`
+	IgnorePodsWithoutPDB bool `mapstructure:"ignore_pods_without_pdb"`
 }
 
 type Actionner struct{}
@@ -110,7 +111,12 @@ func (a Actionner) Checks(event *events.Event, _ *rules.Action) error {
 }
 
 func (a Actionner) Run(event *events.Event, action *rules.Action) (utils.LogLine, *models.Data, error) {
-	return a.RunWithClient(*k8s.GetClient(), event, action)
+	client := k8s.GetClient()
+	if client == nil {
+		err := errors.New("cannot initialize Kubernetes client")
+		return utils.LogLine{Status: utils.FailureStr, Error: err.Error()}, nil, err
+	}
+	return a.RunWithClient(*client, event, action)
 }
 
 func (a Actionner) RunWithClient(client k8s.Client, event *events.Event, action *rules.Action) (utils.LogLine, *models.Data, error) {
@@ -124,7 +130,7 @@ func (a Actionner) RunWithClient(client k8s.Client, event *events.Event, action 
 	if err != nil {
 		return failure(err)
 	}
-	pod, err := client.GetPod(name, namespace)
+	pod, err := client.CoreV1().Pods(namespace).Get(context.Background(), name, metav1.GetOptions{})
 	if err != nil {
 		return failure(err)
 	}
